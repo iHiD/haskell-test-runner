@@ -25,3 +25,13 @@ docker run \
     --workdir /opt/test-runner \
     --entrypoint /opt/test-runner/bin/run-tests.sh \
     exercism/haskell-test-runner
+
+# Run the tests of bin/run-program.sh the same way.
+docker run \
+    --rm \
+    --network none \
+    --mount type=bind,src="${PWD}/program-tests",dst=/opt/test-runner/program-tests,readonly \
+    --mount type=volume,dst=/tmp \
+    --workdir /opt/test-runner \
+    --entrypoint /opt/test-runner/bin/run-program-tests.sh \
+    exercism/haskell-test-runner
