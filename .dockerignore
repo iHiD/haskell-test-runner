@@ -7,3 +7,4 @@
 .stack-work/
 Dockerfile
 tests/
+program-tests/
