@@ -56,7 +56,15 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.structured_errors`, separated by tabs.
+
+The runner also sends structured errors (`programs.structured_errors`):
+
+- If the code doesn't compile, `bin/build-program.sh` builds it again with `-ddump-json` and sends one `@error_raised` for each error, with GHC's code (such as `GHC-88464`) as the type.
+  An error with one of GHC's parser codes, listed in `bin/compile-errors.jq`, has the kind `syntax`, and the rest have the kind `compile`.
+- The program is built with `-main-is WorldsMain.run`, and `program/WorldsMain.hs` runs the student's `main`.
+  If an exception escapes it, the program sends `@error_raised` with the kind `runtime` and the exception's type (such as `ErrorCall`), then one `@error_frame_added` for each place in the student's files on the call stack.
+  Then it fails as it would have without the wrapper.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

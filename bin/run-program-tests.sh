@@ -18,8 +18,26 @@ work_dir=$(mktemp -d)
 build_program() {
     program_dir="${work_dir}/$(basename "$1")"
     cp -R "$1" "${program_dir}"
-    bin/build-program.sh "${program_dir}" > "${work_dir}/build_output" 2>&1
+    rm -f "${work_dir}/build_calls"
+    mkfifo "${work_dir}/build_calls"
+    cat "${work_dir}/build_calls" > "${work_dir}/build_events" &
+    reader=$!
+    # The build opens the pipe once for each write, so this end stays open until it has finished.
+    exec 7> "${work_dir}/build_calls"
+    INTEROP_CALLS="${work_dir}/build_calls" bin/build-program.sh "${program_dir}" > "${work_dir}/build_output" 2>&1
     build_exit_code=$?
+    exec 7>&-
+    wait "${reader}"
+}
+
+# Prints the events that the build sent, after @launched, one per line, with tabs as spaces.
+build_events() {
+    grep -v '^@launched' "${work_dir}/build_events" | tr '\t' ' '
+}
+
+# Prints the events that the run sent, other than @launched and the world's calls.
+run_events() {
+    grep '^@' "${work_dir}/received" | grep -v '^@launched' | tr '\t' ' ' | sed 's/ *$//'
 }
 
 # Runs the built program, records each line it sends, and answers each one with the given reply.
@@ -35,7 +53,8 @@ run_program() {
 
     # A program that never opens the pipes would leave these opens waiting, so they run in the background.
     (
-        exec 3< "${work_dir}/calls" 4> "${work_dir}/replies"
+        # The replies pipe opens for reading and writing, so a program that never opens it doesn't block the reads.
+        exec 3< "${work_dir}/calls" 4<> "${work_dir}/replies"
         while IFS= read -r call <&3; do
             echo "${call}" >> "${work_dir}/received"
             case "${call}" in @*) continue ;; esac
@@ -49,6 +68,8 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
+    # The caller may still be reading the last events.
+    sleep 0.2
     kill "${caller}" 2> /dev/null
     wait "${caller}" 2> /dev/null
 }
@@ -73,12 +94,12 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout,program_started 0,move 6,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout programs.structured_errors,program_started 0,move 6,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout,program_started 0,move 6,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout programs.structured_errors,program_started 0,move 6,"
 check "maze, done: exit code" "${program_exit_code}" 0
 
 echo "does-not-compile: the compiler's error and exit code come back"
@@ -90,9 +111,25 @@ grep -q "Main.hs:2:[0-9]*: error" "${work_dir}/build_output" || {
     exit_code=1
 }
 
+check "does-not-compile: events" "$(build_events | cut -d ' ' -f 1-5)" "@error_raised compile 2 GHC-88464 Variable"
+
 echo "does-not-compile: a program that was never built doesn't run"
 run_program 'ok'
 check "does-not-compile: exit code" "${program_exit_code}" 1
+
+echo "syntax-error: the build sends the parse error"
+build_program program-tests/syntax-error
+check "syntax-error: build exit code" "${build_exit_code}" 1
+check "syntax-error: events" "$(build_events | cut -d ' ' -f 1-4)" "@error_raised syntax 4 GHC-58481"
+
+echo "runtime-error: the program sends the error and its stack"
+build_program program-tests/runtime-error
+check "runtime-error: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "runtime-error: exit code" "${program_exit_code}" 1
+check "runtime-error: events" "$(run_events | sed 's/ raw .*//')" "@error_raised runtime 5 ErrorCall too far start_column 17
+@error_frame_added 5 Main.hs walk
+@error_frame_added 11 Main.hs"
 
 rm -r "${work_dir}"
 exit ${exit_code}
