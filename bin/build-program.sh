@@ -19,8 +19,10 @@ if [[ -z "$1" ]]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\tprograms.stdout\n' > "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.stdout_per_line\n' > "${INTEROP_CALLS}"
 fi
+
+runner_dir=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 
 cd "${1%/}" || exit 1
 
@@ -30,4 +32,5 @@ if [[ ! -x "${ghc}" ]]; then
     ghc=ghc
 fi
 
-exec "${ghc}" -v0 -O0 -outputdir build -o program Main.hs
+# GHC finds the Prelude and System.IO in program/stdout before base's, so each print sends its line.
+exec "${ghc}" -v0 -O0 -outputdir build -i -i. -i"${runner_dir}/program/stdout" -o program Main.hs
