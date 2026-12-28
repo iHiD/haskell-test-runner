@@ -56,7 +56,16 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.stdout_per_line`, separated by tabs.
+
+The runner also sends each print with its line (`programs.stdout_per_line`):
+
+- `bin/build-program.sh` adds `program/stdout` to GHC's search path, so its `Prelude` and `System.IO` take the place of base's.
+  The student's file is unchanged.
+- Their `putStr`, `putStrLn` and `print`, and `hPutStr`, `hPutStrLn` and `hPrint` on `stdout`, take `HasCallStack`, so each one knows the line that called it.
+  Each one sends `@stdout_written` with that line on the calls pipe, in place of the output.
+- A print in a helper has the helper's line.
+- Writes that don't go through these functions, such as `Text.Printf.printf`, still go to stdout.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 
