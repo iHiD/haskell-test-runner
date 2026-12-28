@@ -35,7 +35,8 @@ run_program() {
 
     # A program that never opens the pipes would leave these opens waiting, so they run in the background.
     (
-        exec 3< "${work_dir}/calls" 4> "${work_dir}/replies"
+        # The replies pipe opens for reading and writing, so a program that never opens it doesn't block the reads.
+        exec 3< "${work_dir}/calls" 4<> "${work_dir}/replies"
         while IFS= read -r call <&3; do
             echo "${call}" >> "${work_dir}/received"
             case "${call}" in @*) continue ;; esac
@@ -49,6 +50,8 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
+    # The caller may still be reading the last events.
+    sleep 0.2
     kill "${caller}" 2> /dev/null
     wait "${caller}" 2> /dev/null
 }
@@ -73,12 +76,12 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout,program_started 0,move 6,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout programs.executed_lines,@line_started 5,@line_started 6,program_started 0,move 6,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout,program_started 0,move 6,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout programs.executed_lines,@line_started 5,@line_started 6,program_started 0,move 6,"
 check "maze, done: exit code" "${program_exit_code}" 0
 
 echo "does-not-compile: the compiler's error and exit code come back"
@@ -93,6 +96,13 @@ grep -q "Main.hs:2:[0-9]*: error" "${work_dir}/build_output" || {
 echo "does-not-compile: a program that was never built doesn't run"
 run_program 'ok'
 check "does-not-compile: exit code" "${program_exit_code}" 1
+
+echo "trace: comparing the events to expected_events.txt"
+build_program program-tests/trace
+check "trace: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "trace: exit code" "${program_exit_code}" 0
+diff "${work_dir}/received" program-tests/trace/expected_events.txt || exit_code=1
 
 rm -r "${work_dir}"
 exit ${exit_code}

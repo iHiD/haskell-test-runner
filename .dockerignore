@@ -8,3 +8,5 @@
 Dockerfile
 tests/
 program-tests/
+trace/obj/
+trace/pkgdb/
