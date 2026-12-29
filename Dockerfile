@@ -23,7 +23,7 @@ RUN mkdir /opt/test-runner/bin/ && cd /opt/test-runner/test-setup/ && stack buil
 COPY . .
 
 # Build the line tracer's plugin and the calls it adds, for bin/build-program.sh.
-RUN /opt/test-runner/trace/build.sh
+RUN /opt/test-runner/trace/build.sh && /opt/test-runner/trace/prebuild.sh
 
 # The base image ships GHC 9.10.3, but lts-22.44 needs GHC 9.6.7, so stack
 # installed its own copy under STACK_ROOT/programs. That stack-managed GHC is

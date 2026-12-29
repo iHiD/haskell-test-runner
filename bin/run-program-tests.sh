@@ -84,6 +84,12 @@ run_program 'done'
 check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout programs.executed_lines,@line_started 5,@line_started 6,program_started 0,move 6,"
 check "maze, done: exit code" "${program_exit_code}" 0
 
+echo "warnings: the build shows the warnings about the student's own code"
+build_program program-tests/warnings
+check "warnings: build exit code" "${build_exit_code}" 0
+check "warnings: warning lines" "$(grep 'warning:' "${work_dir}/build_output")" "Main.hs:5:7: warning: [-Wunused-local-binds]"
+check "warnings: traced build" "$([[ -e "${program_dir}/build/traced/built" ]] && echo built)" "built"
+
 echo "does-not-compile: the compiler's error and exit code come back"
 build_program program-tests/does-not-compile
 check "does-not-compile: build exit code" "${build_exit_code}" 1

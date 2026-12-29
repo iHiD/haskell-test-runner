@@ -61,7 +61,9 @@ The program's output, error output and exit code are its own.
 The runner also sends the lines that run (`programs.executed_lines`):
 
 - The image builds two packages from `trace/` with `trace/build.sh`: `worlds-plugin`, a GHC source plugin, and `worlds-trace`, the calls it adds.
-- `bin/build-program.sh` builds the program as it is, then again with the plugin.
+  `trace/prebuild.sh` then builds a small program once and keeps the runner's own compiled modules in `trace/prebuilt`, so each build compiles only the student's code and the world's library.
+- `bin/build-program.sh` builds the program with the plugin, and checks the student's code without it at the same time.
+  The check's warnings and errors are the ones the student sees, because the plugin's added calls would change them.
   The plugin changes the parsed `Main.hs` before GHC type checks it, so every line and column stays where it was.
 - The program sends `@line_started` before each statement of a `do` block, and when a function clause, case alternative, lambda or `if` branch on its own line runs.
   A pure value sends its line when Haskell computes it.
