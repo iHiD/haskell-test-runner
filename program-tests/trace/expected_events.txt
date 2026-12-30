@@ -1,4 +1,4 @@
-@launched	tests.results_per_test	programs.stdout	programs.executed_lines
+@launched	tests.results_per_test	programs.stdout	programs.executed_lines	programs.structured_errors	programs.stdout_per_line
 @line_started	16
 @line_started	17
 @line_started	4
@@ -7,19 +7,26 @@
 @line_started	18
 @variable_changed	18	ahead	True
 @line_started	19
+@stdout_written	19	ahead\n
 @line_started	20
 @variable_changed	20	i	1
 @line_started	21
+@stdout_written	21	1\n
 @variable_changed	20	i	2
 @line_started	21
+@stdout_written	21	2\n
 @line_started	22
 @line_started	23
+@stdout_written	23	7\n
 @line_started	24
 @line_started	11
 @variable_changed	11	m	Just 6
 @line_started	12
 @variable_changed	12	x	6
+@stdout_written	24	got 6\n
 @line_started	25
 @line_started	8
 @variable_changed	8	n	1
+@stdout_written	8	1\n
 @line_started	7
+@stdout_written	7	liftoff\n
