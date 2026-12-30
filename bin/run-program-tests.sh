@@ -18,8 +18,26 @@ work_dir=$(mktemp -d)
 build_program() {
     program_dir="${work_dir}/$(basename "$1")"
     cp -R "$1" "${program_dir}"
-    bin/build-program.sh "${program_dir}" > "${work_dir}/build_output" 2>&1
+    rm -f "${work_dir}/build_calls"
+    mkfifo "${work_dir}/build_calls"
+    cat "${work_dir}/build_calls" > "${work_dir}/build_events" &
+    reader=$!
+    # The build opens the pipe once for each write, so this end stays open until it has finished.
+    exec 7> "${work_dir}/build_calls"
+    INTEROP_CALLS="${work_dir}/build_calls" bin/build-program.sh "${program_dir}" > "${work_dir}/build_output" 2>&1
     build_exit_code=$?
+    exec 7>&-
+    wait "${reader}"
+}
+
+# Prints the events that the build sent, after @launched, one per line, with tabs as spaces.
+build_events() {
+    grep -v '^@launched' "${work_dir}/build_events" | tr '\t' ' '
+}
+
+# Prints the error events that the run sent, with tabs as spaces.
+error_events() {
+    grep '^@error' "${work_dir}/received" | tr '\t' ' ' | sed 's/ *$//'
 }
 
 # Runs the built program, records each line it sends, and answers each one with the given reply.
@@ -72,16 +90,16 @@ echo "maze: comparing the calls to expected_calls.txt"
 run_program 'ok\ttrue'
 diff "${work_dir}/received" program-tests/maze/expected_calls.txt || exit_code=1
 check "maze: exit code" "${program_exit_code}" 0
-check "maze: output" "$(cat "${work_dir}/output")" "Finished"
+check "maze: output" "$(cat "${work_dir}/output")" ""
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout programs.executed_lines,@line_started 5,@line_started 6,program_started 0,move 6,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout programs.executed_lines programs.structured_errors programs.stdout_per_line,@line_started 5,@line_started 6,program_started 0,move 6,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout programs.executed_lines,@line_started 5,@line_started 6,program_started 0,move 6,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout programs.executed_lines programs.structured_errors programs.stdout_per_line,@line_started 5,@line_started 6,program_started 0,move 6,"
 check "maze, done: exit code" "${program_exit_code}" 0
 
 echo "warnings: the build shows the warnings about the student's own code"
@@ -99,6 +117,8 @@ grep -q "Main.hs:2:[0-9]*: error" "${work_dir}/build_output" || {
     exit_code=1
 }
 
+check "does-not-compile: events" "$(build_events | cut -d ' ' -f 1-5)" "@error_raised compile 2 GHC-88464 Variable"
+
 echo "does-not-compile: a program that was never built doesn't run"
 run_program 'ok'
 check "does-not-compile: exit code" "${program_exit_code}" 1
@@ -109,6 +129,28 @@ check "trace: build exit code" "${build_exit_code}" 0
 run_program 'ok'
 check "trace: exit code" "${program_exit_code}" 0
 diff "${work_dir}/received" program-tests/trace/expected_events.txt || exit_code=1
+
+echo "syntax-error: the build sends the parse error"
+build_program program-tests/syntax-error
+check "syntax-error: build exit code" "${build_exit_code}" 1
+check "syntax-error: events" "$(build_events | cut -d ' ' -f 1-4)" "@error_raised syntax 4 GHC-58481"
+
+echo "runtime-error: the program sends the error and its stack"
+build_program program-tests/runtime-error
+check "runtime-error: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "runtime-error: exit code" "${program_exit_code}" 1
+check "runtime-error: events" "$(error_events | sed 's/ raw .*//')" "@error_raised runtime 5 ErrorCall too far start_column 17
+@error_frame_added 5 Main.hs walk
+@error_frame_added 11 Main.hs"
+
+echo "stdout: each print is sent with its line"
+build_program program-tests/stdout
+check "stdout: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "stdout: exit code" "${program_exit_code}" 0
+check "stdout: events" "$(grep '^@stdout_written' "${work_dir}/received")" "$(printf '@stdout_written\t8\ta\\tb\n@stdout_written\t9\t3\\n\n@stdout_written\t10\t4\\n\n@stdout_written\t10\t5\\n\n@stdout_written\t4\tfrom a helper\\n\n@stdout_written\t12\tto stdout\\n')"
+check "stdout: output" "$(cat "${work_dir}/output")" "to stderr"
 
 rm -r "${work_dir}"
 exit ${exit_code}

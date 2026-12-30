@@ -1,4 +1,4 @@
-@launched	tests.results_per_test	programs.stdout	programs.executed_lines
+@launched	tests.results_per_test	programs.stdout	programs.executed_lines	programs.structured_errors	programs.stdout_per_line
 @line_started	5
 @line_started	6
 program_started	0
@@ -11,3 +11,4 @@ can_move	8
 @line_started	9
 move	9
 @line_started	10
+@stdout_written	10	Finished\n
