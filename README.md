@@ -56,7 +56,24 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+
+The runner also sends the lines that run (`programs.executed_lines`):
+
+- The image builds two packages from `trace/` with `trace/build.sh`: `worlds-plugin`, a GHC source plugin, and `worlds-trace`, the calls it adds.
+  `trace/prebuild.sh` then builds a small program once and keeps the runner's own compiled modules in `trace/prebuilt`, so each build compiles only the student's code and the world's library.
+- `bin/build-program.sh` builds the program with the plugin, and checks the student's code without it at the same time.
+  The check's warnings and errors are the ones the student sees, because the plugin's added calls would change them.
+  The plugin changes the parsed `Main.hs` before GHC type checks it, so every line and column stays where it was.
+- The program sends `@line_started` before each statement of a `do` block, and when a function clause, case alternative, lambda or `if` branch on its own line runs.
+  A pure value sends its line when Haskell computes it.
+- It sends `@variable_changed` for names bound by `<-`, by `let` in a `do` block, and by the patterns of function clauses, case alternatives and lambdas.
+  The value is its `show`, cut at 200 characters. A value that fails or takes over 20 ms to show is left out.
+- If the traced copy doesn't build, usually because a value has no `Show` instance, the build leaves out the values on the lines GHC names, and then every call on the lines named next.
+  If it still fails, the plain program stays, and `bin/run-program.sh` leaves `programs.executed_lines` out of `@launched`.
+- After 10,000 lines the program sends `@lines_stopped` and carries on untraced.
+
+Only `Main.hs` is traced.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 
